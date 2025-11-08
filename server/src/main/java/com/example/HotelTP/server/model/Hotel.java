@@ -3,23 +3,18 @@ package com.example.HotelTP.server.model;
 public class Hotel {
   private String id;
   private String name;
-  private String city;
   private int stars;
-  private double pricePerNight;
+  private Address address;
+
 
   public Hotel() {}
 
-  public Hotel(String id, String name, String city, int stars, double pricePerNight) {
-    this.id = id;
-    this.name = name;
-    this.city = city;
-    this.stars = stars;
-    this.pricePerNight = pricePerNight;
+  public Hotel(String id, String name, int stars, Address address) {
+    this.id = id; this.name = name; this.stars = stars; this.address = address;
   }
 
-  public String getCity() {
-    return city;
-  }
+
+
 
   public int getStars() {
     return stars;
@@ -33,10 +28,6 @@ public class Hotel {
     return name;
   }
 
-  public double getPricePerNight() {
-    return pricePerNight;
-  }
-
   public void setId(String id) {
     this.id = id;
   }
@@ -45,15 +36,16 @@ public class Hotel {
     this.name = name;
   }
 
-  public void setCity(String city) {
-    this.city = city;
+  public Address getAddress() {
+    return address;
+  }
+
+  public void setAddress(Address address) {
+    this.address = address;
   }
 
   public void setStars(int stars) {
     this.stars = stars;
   }
 
-  public void setPricePerNight(double pricePerNight) {
-    this.pricePerNight = pricePerNight;
-  }
 }
