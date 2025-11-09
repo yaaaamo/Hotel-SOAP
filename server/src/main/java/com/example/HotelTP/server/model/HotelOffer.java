@@ -5,11 +5,30 @@ public class HotelOffer {
   private int stars, beds, nights, roomsRequested;
   private int availableUnits;
   private String country, city, street, number, placeName;
-  private double latitude, longitude, pricePerNight, totalPrice;
+  private double latitude, longitude;
+  private RoomType roomType;
+  private double basePricePerNight, pricePerNight, totalPrice;
+
   public HotelOffer() {}
 
   public String getHotelId() {
     return hotelId;
+  }
+
+  public RoomType getRoomType() {
+    return roomType;
+  }
+
+  public void setRoomType(RoomType roomType) {
+    this.roomType = roomType;
+  }
+
+  public double getBasePricePerNight() {
+    return basePricePerNight;
+  }
+
+  public void setBasePricePerNight(double basePricePerNight) {
+    this.basePricePerNight = basePricePerNight;
   }
 
   public void setHotelId(String hotelId) {
