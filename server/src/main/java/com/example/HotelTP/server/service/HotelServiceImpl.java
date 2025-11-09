@@ -1,176 +1,168 @@
+
 package com.example.HotelTP.server.service;
 
 import com.example.HotelTP.server.model.*;
 
 import javax.jws.WebService;
+import javax.xml.ws.WebServiceException;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Random;
+import java.util.*;
+import java.util.regex.*;
 
-
-@WebService(endpointInterface = "com.example.HotelTP.server.service.HotelService")
-
+@WebService(
+        endpointInterface = "com.example.HotelTP.server.service.HotelService",
+        targetNamespace   = "http://hotel.example.com/soap",
+        serviceName       = "HotelH1Service",
+        portName          = "HotelH1Port"
+)
 public class HotelServiceImpl implements HotelService {
 
-  private final List<Hotel> hotels = new ArrayList<>();
-  private final List<Room>  rooms  = new ArrayList<>();
-  private final List<Reservation> reservations = new ArrayList<>();
+  private static final String HOTEL_ID = "H1";
+  private static final String HOTEL_NAME = "Grand Occitanie";
+  private final Map<String, List<AvailabilityWindow>> calendar = new HashMap<>();
+
+  // --- agency auth + factors (adaptation de prix par agence)
+  private final Map<String,String> agencyPasswords = new HashMap<>();
+  private final Map<String,Double> agencyFactors   = new HashMap<>();
+
+  // --- minimal hotel data for H1 only
+  private final Address address = new Address("France","Montpellier",
+          "Rue de la Loge","42","Écusson",43.6108,3.8767);
+  private final int stars = 4;
+
+  // inventory
+  private final List<Room> rooms  = new ArrayList<>();
+  private final Map<String,Integer> stockByRoom = new HashMap<>(); // roomId -> units
 
   public HotelServiceImpl() {
-    hotels.add(new Hotel("H1","Grand Occitanie",4,
-            new Address("France","Montpellier","Rue de la Loge","42","Écusson",43.6108,3.8767)));
-    hotels.add(new Hotel("H2","Azur Palace",3,
-            new Address("France","Nice","Promenade des Anglais","10","Ruhl",43.6959,7.2710)));
-    hotels.add(new Hotel("H3","Vert Bois Star",5,
-            new Address("France","Montpellier","1579 route de mende","3169","vert bois",69.6108,3.8767)));
-    rooms.add(new Room("R1", "H1", RoomType.DOUBLE, 2, 120, 5));
-    rooms.add(new Room("R2", "H1", RoomType.FAMILY, 4, 180, 2));
-    rooms.add(new Room("R3", "H2", RoomType.SUITE,  2,  90, 3));
-    rooms.add(new Room("R4", "H3", RoomType.DOUBLE,  2,  100, 3));
-    rooms.add(new Room("R5", "H3", RoomType.FAMILY,  4,  150, 3));
+    // agencies
+    agencyPasswords.put("AG1", "secret1");
+    agencyPasswords.put("AG2", "secret2");
 
+    agencyFactors.put("AG1", 0.95); // -5%
+    agencyFactors.put("AG2", 1.10); // +10%
+
+    // H1 rooms only
+    rooms.add(new Room("R1", HOTEL_ID, RoomType.DOUBLE, 2, 120, 5));
+    rooms.add(new Room("R2", HOTEL_ID, RoomType.FAMILY, 4, 180, 2));
+    calendar.put("R1", new ArrayList<>(Arrays.asList(
+            new AvailabilityWindow(LocalDate.of(2025,12,1), LocalDate.of(2025,12,10), 5)
+    )));
+    calendar.put("R2", new ArrayList<>(Arrays.asList(
+            new AvailabilityWindow(LocalDate.of(2025,12,1), LocalDate.of(2025,12,5), 2)
+    )));
+    stockByRoom.put("R1", 5);
+    stockByRoom.put("R2", 2);
   }
 
-  private boolean isRoomAvailable(String roomId) {
-    for (Room r : rooms) {
-      if (r.getId().equals(roomId)) {
-        return r.getAvailableUnits() > 0;
+  private void checkAgency(String agencyId, String pwd) {
+    String p = agencyPasswords.get(agencyId);
+    if (p == null || !p.equals(pwd)) throw new WebServiceException("Invalid agency credentials");
+  }
+
+  private static int nightsBetween(String startISO, String endISO) {
+    LocalDate s = LocalDate.parse(startISO);
+    LocalDate e = LocalDate.parse(endISO);
+    int n = (int) ChronoUnit.DAYS.between(s, e);
+    return Math.max(n, 1);
+  }
+  private static boolean covers(LocalDate winStart, LocalDate winEnd,
+                                LocalDate reqStart, LocalDate reqEnd) {
+    // cover if [winStart,winEnd) ⊇ [reqStart,reqEnd)
+    return !winStart.isAfter(reqStart) && !winEnd.isBefore(reqEnd);
+  }
+
+  private int unitsAvailableFor(String roomId, LocalDate reqStart, LocalDate reqEnd) {
+    int units = 0;
+    for (AvailabilityWindow w : calendar.getOrDefault(roomId, Collections.emptyList())) {
+      if (covers(w.getStart(), w.getEnd(), reqStart, reqEnd)) {
+        units += w.getUnits();
       }
     }
-    return false;
+    return units;
   }
 
 
   @Override
-  public List<HotelOffer> search(String city, String checkInISO, String checkOutISO,
-                                 int adults, int children, int roomsCount,
-                                 double minPrice, double maxPrice, int minStars) {
+  public List<AvailabilityOffer> checkAvailability(
+          String agencyId, String password, String startISO, String endISO, int persons
+  ) {
+    if (agencyId == null || password == null || startISO == null || endISO == null)
+      throw new WebServiceException("Missing params");
+    checkAgency(agencyId, password);
 
-    if (city == null || checkInISO == null || checkOutISO == null) {
-      throw new javax.xml.ws.WebServiceException("Missing required parameters: city, checkIn, checkOut");
-    }
-    java.time.LocalDate in, out;
+    // parse dates once
+    LocalDate s, e;
     try {
-      in  = java.time.LocalDate.parse(checkInISO);
-      out = java.time.LocalDate.parse(checkOutISO);
-    } catch (Exception e) {
-      throw new javax.xml.ws.WebServiceException("Bad date format. Use yyyy-MM-dd");
+      s = LocalDate.parse(startISO);
+      e = LocalDate.parse(endISO);
+    } catch (Exception ex) {
+      throw new WebServiceException("Bad date format. Use yyyy-MM-dd");
     }
+    int nights = Math.max(1, (int) ChronoUnit.DAYS.between(s, e));
+    double agencyFactor = agencyFactors.getOrDefault(agencyId, 1.0);
 
-    int nights  = Math.max(1, (int) java.time.temporal.ChronoUnit.DAYS.between(in, out));
-    int persons = adults + children;
+    List<AvailabilityOffer> out = new ArrayList<>();
+    for (Room r : rooms) {
+      // capacity: room must fit the group
+      if (r.getBeds() < persons) continue;
 
-    List<HotelOffer> offers = new ArrayList<>();
+      // ❗ date-based availability using the calendar
+      int left = unitsAvailableFor(r.getId(), s, e);
+      if (left <= 0) continue;
 
-    for (Hotel h : hotels) {
-      if (!h.getAddress().getCity().equalsIgnoreCase(city)) continue;
-      if (h.getStars() < minStars) continue;
+      // price (apply room type factor + agency factor)
+      double perNight = r.getPricePerNight() * r.getType().factor() * agencyFactor;
+      double total    = perNight * nights;
 
-      for (Room r : rooms) {
-        if (!r.getHotelId().equals(h.getId())) continue;
-        if (r.getBeds() * roomsCount < persons) continue;
-        if (r.getAvailableUnits() < roomsCount) continue;
+      // minimal offer (exactly what the spec asks)
+      AvailabilityOffer o = new AvailabilityOffer();
+      o.setOfferId(HOTEL_ID + "-" + r.getId() + "-" + startISO + "-" + endISO);
+      o.setRoomType(r.getType());
+      o.setBeds(r.getBeds());
+      o.setStart(startISO);
+      o.setEnd(endISO);
+      o.setPrice(total);
 
-        double base = r.getPricePerNight();
-        double effective = base * r.getType().factor();
-
-        if (effective < minPrice || effective > maxPrice) continue;
-
-        HotelOffer o = new HotelOffer();
-        o.setHotelId(h.getId());
-        o.setHotelName(h.getName());
-        o.setStars(h.getStars());
-
-
-        Address a = h.getAddress();
-        o.setCountry(a.getCountry());
-        o.setCity(a.getCity());
-        o.setStreet(a.getStreet());
-        o.setNumber(a.getNumber());
-        o.setPlaceName(a.getPlaceName());
-        o.setLatitude(a.getLatitude());
-        o.setLongitude(a.getLongitude());
-
-
-        o.setRoomId(r.getId());
-        o.setRoomType(r.getType());
-        o.setBeds(r.getBeds());
-        o.setAvailableUnits(r.getAvailableUnits());
-
-
-        o.setBasePricePerNight(base);
-        o.setPricePerNight(effective);
-        o.setRoomsRequested(roomsCount);
-        o.setNights(nights);
-        o.setTotalPrice(effective * roomsCount * nights);
-
-        offers.add(o);
-        break;
-      }
+      out.add(o);
     }
-    return offers;
+    return out;
   }
 
-
-
   @Override
-  public String reserve(String hotelId, String roomId, int quantity,
-                        String clientName, String startISO, String endISO) {
+  public String book(String agencyId, String login, String password, String offerId, Client mainGuest) {
+    if (agencyId == null || login == null || password == null || offerId == null)
+      throw new WebServiceException("Missing params");
+    checkAgency(agencyId, password);
 
-    System.out.println("[LOG] Reserve request received:");
-    System.out.println("  → hotelId = " + hotelId);
-    System.out.println("  → roomId = " + roomId);
-    System.out.println("  → quantity = " + quantity);
-    System.out.println("  → clientName = " + clientName);
-    System.out.println("  → start = " + startISO);
-    System.out.println("  → end = " + endISO);
+    // Expect: H1-R2-YYYY-MM-DD-YYYY-MM-DD
+    Pattern p = Pattern.compile("^([A-Z0-9]+)-([A-Z0-9]+)-(\\d{4}-\\d{2}-\\d{2})-(\\d{4}-\\d{2}-\\d{2})$");
+    Matcher m = p.matcher(offerId);
+    if (!m.matches()) return "ERROR: Malformed offerId";
 
-    Room room = null;
-    for (Room r : rooms) {
-      if (r.getId().equals(roomId) && r.getHotelId().equals(hotelId)) {
-        room = r;
+    String hotel = m.group(1);
+    String roomId = m.group(2);
+    LocalDate s = LocalDate.parse(m.group(3));
+    LocalDate e = LocalDate.parse(m.group(4));
+
+    if (!HOTEL_ID.equals(hotel)) return "ERROR: Unknown offer";
+
+    // ensure units available for that exact range (date-based)
+    if (unitsAvailableFor(roomId, s, e) <= 0) return "ERROR: No availability";
+
+    // decrement units in the covering window
+    List<AvailabilityWindow> wins = calendar.getOrDefault(roomId, Collections.emptyList());
+    for (AvailabilityWindow w : wins) {
+      if (!w.getStart().isAfter(s) && !w.getEnd().isBefore(e) && w.getUnits() > 0) {
+        w.setUnits(w.getUnits() - 1);
         break;
       }
     }
 
-    if (room == null) {
-      System.out.println("⚠️ Room not found.");
-      return "ERROR: Unknown room";
-    }
-
-    if (quantity <= 0) {
-      System.out.println("⚠️ Invalid quantity.");
-      return "ERROR: Quantity must be >= 1";
-    }
-
-    if (room.getAvailableUnits() < quantity) {
-      System.out.println("❌ Not enough availability (left=" + room.getAvailableUnits() + ")");
-      return "ERROR: Not enough availability (left=" + room.getAvailableUnits() + ")";
-    }
-
-
-    double basePrice = room.getPricePerNight();
-    double effectivePrice = basePrice * room.getType().factor();   // apply type multiplier
-    double totalPrice = effectivePrice * quantity;
-
-
-    room.setAvailableUnits(room.getAvailableUnits() - quantity);
-    String ref = "CONF-" + hotelId + "-" + roomId + "-" + quantity + "-" + (1000 + new Random().nextInt(9000));
-
-    reservations.add(new Reservation(ref, hotelId, roomId, clientName, null, null,
-            totalPrice, true));
-
-    System.out.println("✅ Reservation successful!");
-    System.out.println("   → RoomType: " + room.getType());
-    System.out.println("   → Base price/night: " + basePrice);
-    System.out.println("   → Effective price/night: " + effectivePrice);
-    System.out.println("   → Total price: " + totalPrice);
-    System.out.println("   → Reference: " + ref);
-
+    String ref = "CONF-" + HOTEL_ID + "-" + roomId + "-" + (1000 + new Random().nextInt(9000));
+    System.out.println("✅ Booking confirmed by " + agencyId + " for client " + mainGuest.getName() + " → " + ref);
     return ref;
   }
-
 
 }

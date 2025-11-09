@@ -2,6 +2,12 @@ package com.example.HotelTP.server.model;
 
 public class HotelOffer {
   private String hotelId, hotelName, roomId;
+
+  // ✅ ADD:
+  private String offerId;   // ex: H1-R1-2025-12-01-2025-12-05
+  private String start;     // yyyy-MM-dd
+  private String end;       // yyyy-MM-dd
+
   private int stars, beds, nights, roomsRequested;
   private int availableUnits;
   private String country, city, street, number, placeName;
@@ -11,24 +17,18 @@ public class HotelOffer {
 
   public HotelOffer() {}
 
+  // === NEW getters/setters ===
+  public String getOfferId() { return offerId; }
+  public void setOfferId(String offerId) { this.offerId = offerId; }
+
+  public String getStart() { return start; }
+  public void setStart(String start) { this.start = start; }
+
+  public String getEnd() { return end; }
+  public void setEnd(String end) { this.end = end; }
+
   public String getHotelId() {
     return hotelId;
-  }
-
-  public RoomType getRoomType() {
-    return roomType;
-  }
-
-  public void setRoomType(RoomType roomType) {
-    this.roomType = roomType;
-  }
-
-  public double getBasePricePerNight() {
-    return basePricePerNight;
-  }
-
-  public void setBasePricePerNight(double basePricePerNight) {
-    this.basePricePerNight = basePricePerNight;
   }
 
   public void setHotelId(String hotelId) {
@@ -145,6 +145,22 @@ public class HotelOffer {
 
   public void setLongitude(double longitude) {
     this.longitude = longitude;
+  }
+
+  public RoomType getRoomType() {
+    return roomType;
+  }
+
+  public void setRoomType(RoomType roomType) {
+    this.roomType = roomType;
+  }
+
+  public double getBasePricePerNight() {
+    return basePricePerNight;
+  }
+
+  public void setBasePricePerNight(double basePricePerNight) {
+    this.basePricePerNight = basePricePerNight;
   }
 
   public double getPricePerNight() {
