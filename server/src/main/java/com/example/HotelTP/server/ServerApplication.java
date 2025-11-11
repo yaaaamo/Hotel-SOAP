@@ -7,6 +7,7 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
         "com.example.HotelTP.server.model",
         "com.example.HotelTP.server.service",
         "com.example.HotelTP.server.publisher"
+
 })
 
 public class ServerApplication {

@@ -11,10 +11,7 @@ import java.util.*;
 import java.util.regex.*;
 
 @WebService(
-        endpointInterface = "com.example.HotelTP.server.service.HotelService",
-        targetNamespace   = "http://hotel.example.com/soap",
-        serviceName       = "HotelH1Service",
-        portName          = "HotelH1Port"
+        endpointInterface = "com.example.HotelTP.server.service.HotelService"
 )
 public class HotelServiceImpl implements HotelService {
 
