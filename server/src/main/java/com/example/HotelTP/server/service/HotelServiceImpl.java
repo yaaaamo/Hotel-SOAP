@@ -18,40 +18,41 @@ import java.util.regex.*;
 )
 public class HotelServiceImpl implements HotelService {
 
-  private static final String HOTEL_ID = "H1";
-  private static final String HOTEL_NAME = "Grand Occitanie";
-  private final Map<String, List<AvailabilityWindow>> calendar = new HashMap<>();
+  private final String hotelId;
+  private final String hotelName;
 
-  // --- agency auth + factors (adaptation de prix par agence)
+  private final Map<String, List<AvailabilityWindow>> calendar = new HashMap<>();
   private final Map<String,String> agencyPasswords = new HashMap<>();
   private final Map<String,Double> agencyFactors   = new HashMap<>();
 
-  // --- minimal hotel data for H1 only
   private final Address address = new Address("France","Montpellier",
           "Rue de la Loge","42","Écusson",43.6108,3.8767);
   private final int stars = 4;
 
-  // inventory
   private final List<Room> rooms  = new ArrayList<>();
-  private final Map<String,Integer> stockByRoom = new HashMap<>(); // roomId -> units
+  private final Map<String,Integer> stockByRoom = new HashMap<>();
 
+  // ✅ JAX-WS requires a public no-arg ctor. We also read VM options here.
   public HotelServiceImpl() {
-    // agencies
+    this.hotelId   = System.getProperty("hotel.id", "H1");
+    this.hotelName = System.getProperty("hotel.name", "Grand Occitanie");
+
     agencyPasswords.put("AG1", "secret1");
     agencyPasswords.put("AG2", "secret2");
+    agencyFactors.put("AG1", 0.95);
+    agencyFactors.put("AG2", 1.10);
 
-    agencyFactors.put("AG1", 0.95); // -5%
-    agencyFactors.put("AG2", 1.10); // +10%
+    // Use instance hotelId so the same class can represent H1/H2/...
+    rooms.add(new Room("R1", hotelId, RoomType.DOUBLE, 2, 120, 5));
+    rooms.add(new Room("R2", hotelId, RoomType.FAMILY, 4, 180, 2));
 
-    // H1 rooms only
-    rooms.add(new Room("R1", HOTEL_ID, RoomType.DOUBLE, 2, 120, 5));
-    rooms.add(new Room("R2", HOTEL_ID, RoomType.FAMILY, 4, 180, 2));
     calendar.put("R1", new ArrayList<>(Arrays.asList(
             new AvailabilityWindow(LocalDate.of(2025,12,1), LocalDate.of(2025,12,10), 5)
     )));
     calendar.put("R2", new ArrayList<>(Arrays.asList(
             new AvailabilityWindow(LocalDate.of(2025,12,1), LocalDate.of(2025,12,5), 2)
     )));
+
     stockByRoom.put("R1", 5);
     stockByRoom.put("R2", 2);
   }
@@ -108,7 +109,7 @@ public class HotelServiceImpl implements HotelService {
       // capacity: room must fit the group
       if (r.getBeds() < persons) continue;
 
-      // ❗ date-based availability using the calendar
+
       int left = unitsAvailableFor(r.getId(), s, e);
       if (left <= 0) continue;
 
@@ -118,7 +119,7 @@ public class HotelServiceImpl implements HotelService {
 
       // minimal offer (exactly what the spec asks)
       AvailabilityOffer o = new AvailabilityOffer();
-      o.setOfferId(HOTEL_ID + "-" + r.getId() + "-" + startISO + "-" + endISO);
+      o.setOfferId(hotelId + "-" + r.getId() + "-" + startISO + "-" + endISO); // ⬅️ use instance id
       o.setRoomType(r.getType());
       o.setBeds(r.getBeds());
       o.setStart(startISO);
@@ -146,7 +147,7 @@ public class HotelServiceImpl implements HotelService {
     LocalDate s = LocalDate.parse(m.group(3));
     LocalDate e = LocalDate.parse(m.group(4));
 
-    if (!HOTEL_ID.equals(hotel)) return "ERROR: Unknown offer";
+    if (!hotelId.equals(hotel)) return "ERROR: Unknown offer";
 
     // ensure units available for that exact range (date-based)
     if (unitsAvailableFor(roomId, s, e) <= 0) return "ERROR: No availability";
@@ -160,8 +161,10 @@ public class HotelServiceImpl implements HotelService {
       }
     }
 
-    String ref = "CONF-" + HOTEL_ID + "-" + roomId + "-" + (1000 + new Random().nextInt(9000));
-    System.out.println("✅ Booking confirmed by " + agencyId + " for client " + mainGuest.getName() + " → " + ref);
+    String ref = "CONF-" + hotelId + "-" + roomId + "-" + (1000 + new Random().nextInt(9000));
+    System.out.println("✅ Booking confirmed for " + hotelName + " (" + hotelId + ") by " + agencyId
+            + " for client " + mainGuest.getName() + " → " + ref);
+
     return ref;
   }
 
